@@ -23,6 +23,10 @@ export function ActivitySensor(): null {
     let pending = false
     const report = (): void => {
       if (pending) return
+      // 页面不可见（最小化/托盘/后台标签）不上报：此时不可能有真实使用，上报的
+      // 时间戳反而会伪装成「控制台最近被使用」。dirty 保留，恢复可见后的下一个
+      // tick 会补报——时间轴语义不变（见 live.ts 的活性门）。
+      if (document.visibilityState !== 'visible') return
       const now = Date.now()
       if (now - lastSentAt < REPORT_THROTTLE_MS) return
       pending = true

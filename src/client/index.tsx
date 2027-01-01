@@ -15,6 +15,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import { presenceLine } from '../narrate.ts'
 import { fetchStatus, usePoll, type StatusPayload } from './api.ts'
+import { useLive } from './live.ts'
 import { Being } from './Being.tsx'
 import { CompanionLayer } from './Companion.tsx'
 import { MindPage } from './MindPage.tsx'
@@ -61,10 +62,12 @@ function PersonCard(): JSX.Element {
   )
 }
 
-/** 侧边栏在场图标：人形剪影 + 状态点，30s 轻轮询。 */
+/** 侧边栏在场图标：人形剪影 + 状态点，30s 轻轮询（页面不活时停摆，见 live.ts）。 */
 function SidebarIcon({ size, active }: { size: number; active: boolean }): JSX.Element {
   const [status, setStatus] = useState<StatusPayload>()
+  const live = useLive()
   useEffect(() => {
+    if (!live) return
     let cancelled = false
     const load = (): void => {
       void fetch('/dsh-mind/status')
@@ -75,7 +78,7 @@ function SidebarIcon({ size, active }: { size: number; active: boolean }): JSX.E
     void load()
     const t = setInterval(load, 30000)
     return () => { cancelled = true; clearInterval(t) }
-  }, [])
+  }, [live])
   const stopped = status !== undefined && (status.stoppedByMaster || !status.enabled)
   const asleep = status?.quiet?.active === true
   const color = active

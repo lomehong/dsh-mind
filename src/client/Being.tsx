@@ -9,7 +9,9 @@
  * v0.10.39 剧场化（P0/P1）：活动铭牌（glyph+label）、呼吸节律倍率（rhythm）、
  * 光晕明度（dim）与漂浮反馈（hearts/coffee/poke）。
  */
+import { useEffect, useRef, useState } from 'react'
 import { beingMood, beingGlyph, beingRhythm, beingDim, type BeingStatusInput, type BeingTheaterInput } from '../narrate.ts'
+import { prefersReducedMotion, useLive } from './live.ts'
 
 interface MoodStyle { rgb: string; breath: string; swirl: number; dim: number }
 
@@ -73,9 +75,34 @@ function FloatFx({ kind, seq, size }: { kind: 'hearts' | 'coffee' | 'poke'; seq:
   )
 }
 
-/** 存在体本体。 */
+/** 存在体本体。
+ *
+ * 动画受活性门控（v0.10.46 GPU 治理）：页面隐藏/失焦、本体滚出视口或系统声明
+ * 减少动态效果时，全部无限动画暂停（reduced-motion 时整个移除）——空闲不再持续
+ * 合成（定案与数据见 src/client/live.ts 的文档）。暂停 = animation-play-state:
+ * paused，画面停在当前相位，恢复时从原地继续；比卸载重建省一次布局。
+ */
 export function Being({ size, status, theater, fx, silhouette = true, ripple, style }: BeingProps): JSX.Element {
   injectKeyframes()
+  const live = useLive()
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const [onScreen, setOnScreen] = useState(true)
+  useEffect(() => {
+    const el = rootRef.current
+    if (el === null || typeof IntersectionObserver !== 'function') return
+    const io = new IntersectionObserver((entries) => {
+      setOnScreen(entries[0]?.isIntersecting ?? true)
+    })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
+  const still = !live || !onScreen
+  const reduced = prefersReducedMotion()
+  // play：running（活）/ paused（隐藏失焦滚出视口：冻结在当前相位）；reduced 整段移除动画
+  const play = (base: string): React.CSSProperties => {
+    if (reduced) return {}
+    return still ? { animation: base, animationPlayState: 'paused' } : { animation: base }
+  }
   const input = theater ?? status
   const mood = beingMood(status)
   const m = MOODS[mood]
@@ -86,13 +113,13 @@ export function Being({ size, status, theater, fx, silhouette = true, ripple, st
   const breathSec = Math.round(parseFloat(m.breath) * rhythm * 10) / 10
   const breath = `dsh-mind-breathe ${breathSec}s ease-in-out infinite alternate`
   return (
-    <div style={{ position: 'relative', width: size, height: size, borderRadius: '50%', animation: breath, ...style }}>
-      {/* 光晕 */}
+    <div ref={rootRef} style={{ position: 'relative', width: size, height: size, borderRadius: '50%', ...play(breath), ...style }}>
+      {/* 光晕：radial-gradient 多级衰减替代 filter:blur（blur 层在 4K/DPI 缩放下每帧
+          重栅化，是持续合成的最大单价；多级渐变视觉近似且零滤镜开销） */}
       <div style={{
         position: 'absolute', left: -size * 0.3, top: -size * 0.3, width: size * 1.6, height: size * 1.6,
-        borderRadius: '50%', pointerEvents: 'none', opacity: m.dim * dimScale, animation: breath,
-        background: `radial-gradient(circle, rgba(${m.rgb},.42) 0%, rgba(${m.rgb},0) 68%)`,
-        filter: `blur(${Math.max(5, Math.round(size * 0.09))}px)`,
+        borderRadius: '50%', pointerEvents: 'none', opacity: m.dim * dimScale, ...play(breath),
+        background: `radial-gradient(circle, rgba(${m.rgb},.42) 0%, rgba(${m.rgb},.24) 30%, rgba(${m.rgb},.1) 48%, rgba(${m.rgb},0) 66%)`,
       }} />
       {/* 本体 */}
       <div style={{
@@ -107,7 +134,7 @@ export function Being({ size, status, theater, fx, silhouette = true, ripple, st
           >
             <g fill="rgba(8,12,18,.7)">
               <circle cx="50" cy="29" r="11.5" />
-              <g style={{ animation: `dsh-mind-chest ${m.breath} ease-in-out infinite alternate`, transformOrigin: '50% 100%' }}>
+              <g style={{ transformOrigin: '50% 100%', ...play(`dsh-mind-chest ${m.breath} ease-in-out infinite alternate`) }}>
                 <path d="M50 44 C37 44 28.5 55 26.5 68 C40 75 60 75 73.5 68 C71.5 55 63 44 50 44 Z" />
               </g>
               <path d="M23 73 C38 65.5 62 65.5 77 73 C67.5 82 32.5 82 23 73 Z" />
@@ -118,7 +145,7 @@ export function Being({ size, status, theater, fx, silhouette = true, ripple, st
           <div style={{
             position: 'absolute', left: '10%', top: '10%', width: '80%', height: '80%', borderRadius: '50%',
             opacity: m.swirl, background: 'conic-gradient(from 0deg, transparent 0%, rgba(255,255,255,.4) 18%, transparent 42%)',
-            animation: 'dsh-mind-spin 3s linear infinite',
+            ...play('dsh-mind-spin 3s linear infinite'),
           }} />
         )}
       </div>
@@ -141,7 +168,7 @@ export function Being({ size, status, theater, fx, silhouette = true, ripple, st
       {showRipple && (
         <div style={{
           position: 'absolute', left: '-6%', top: '-6%', width: '112%', height: '112%', borderRadius: '50%',
-          pointerEvents: 'none', border: `2px solid rgb(${m.rgb})`, animation: 'dsh-mind-ripple 1.9s ease-out infinite',
+          pointerEvents: 'none', border: `2px solid rgb(${m.rgb})`, ...play('dsh-mind-ripple 1.9s ease-out infinite'),
         }} />
       )}
       {fx !== undefined && fx.seq > 0 && <FloatFx kind={fx.kind} seq={fx.seq} size={size} />}

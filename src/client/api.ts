@@ -3,6 +3,7 @@
  * 读路由 sameOrigin；写路由携 x-mind-key（GET /dsh-mind/token 一次性取用）。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLive } from './live.ts'
 
 export interface StatusPayload {
   ok: boolean
@@ -193,14 +194,17 @@ export function savePrompts(blocks: Record<string, string | null>): Promise<{ ok
   return postJson('/dsh-mind/prompts', { blocks })
 }
 
-/** 轮询 hook：pollMs 轮询一次，refresh() 立即刷新。 */
+/** 轮询 hook：pollMs 轮询一次，refresh() 立即刷新。
+ *  页面不活（隐藏/失焦，见 live.ts）时停摆不发起请求——重新变活时本 effect 重跑并立即补拉一次。 */
 export function usePoll<T>(fn: () => Promise<T>, pollMs: number): { data?: T; error?: string; refresh(): void } {
   const [data, setData] = useState<T>()
   const [error, setError] = useState<string>()
   const [tick, setTick] = useState(0)
+  const live = useLive()
   const fnRef = useRef(fn)
   fnRef.current = fn
   useEffect(() => {
+    if (!live) return
     let cancelled = false
     const load = (): void => {
       fnRef.current()
@@ -220,6 +224,6 @@ export function usePoll<T>(fn: () => Promise<T>, pollMs: number): { data?: T; er
       cancelled = true
       clearInterval(timer)
     }
-  }, [pollMs, tick])
+  }, [pollMs, tick, live])
   return { data, error, refresh: useCallback(() => setTick(t => t + 1), []) }
 }
